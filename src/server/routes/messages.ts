@@ -9,6 +9,7 @@ import { HttpError, optionalCursor, parseLimit, readJson, requireString } from '
 import { ISO_TIME } from '../schema';
 import { MAX_BODY_CHARS } from '../config';
 import type { Sql } from '../types';
+import { fetchTodoBrief } from './todos';
 
 export const messageRoutes = new Hono<AppBindings>();
 
@@ -210,6 +211,8 @@ messageRoutes.get('/', async (c) => {
     messages,
     // 輪詢只拿新訊息，置頂狀態每次一併回傳，其他成員才看得到變化。
     pinned: await fetchPinned(c.get('db')),
+    // 聊天頂端的待辦列：跟著輪詢更新，別人勾掉或新增時馬上看得到。
+    todos: await fetchTodoBrief(c.get('db')),
     lastId: messages.length ? messages[messages.length - 1].id : after ?? '0',
     serverTime: new Date().toISOString(),
   });

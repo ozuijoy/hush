@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
-import type { Message, PinnedMessage } from './types';
+import type { Message, PinnedMessage, TodoBrief } from './types';
 
 const POLL_INTERVAL = 2500;
 
@@ -17,6 +17,7 @@ export function useChat() {
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [pinned, setPinned] = useState<PinnedMessage | null>(null);
+  const [todos, setTodos] = useState<TodoBrief | null>(null);
   const cursor = useRef('0');
   const inFlight = useRef(false);
 
@@ -39,6 +40,7 @@ export function useChat() {
       const response = await api.messages(cursor.current === '0' ? undefined : cursor.current);
       if (response.messages.length) merge(response.messages);
       setPinned(response.pinned ?? null);
+      if (response.todos) setTodos(response.todos);
       if (cursor.current === '0') setHasMore(response.messages.length >= 80);
       cursor.current = response.lastId;
       setError(null);
@@ -132,6 +134,7 @@ export function useChat() {
   return {
     messages,
     pinned,
+    todos,
     pin,
     unpin,
     loading,

@@ -3,6 +3,7 @@ import type { User } from '../lib/types';
 import type { View } from '../lib/types';
 import {
   ChatIcon,
+  CheckIcon,
   ChevronRightIcon,
   FolderIcon,
   KeyIcon,
@@ -17,6 +18,7 @@ import { Avatar, Badge, BrandMark, cx, IconButton } from './ui';
 
 const NAV = [
   { view: 'chat' as const, label: '聊天', icon: ChatIcon },
+  { view: 'todos' as const, label: '待辦', icon: CheckIcon },
   { view: 'files' as const, label: '檔案', icon: FolderIcon },
   { view: 'members' as const, label: '成員', icon: UsersIcon },
   { view: 'admin' as const, label: '管理', icon: ShieldIcon, adminOnly: true },
@@ -28,6 +30,7 @@ export function Sidebar({
   user,
   memberCount,
   fileCount,
+  todoCount = 0,
   onLogout,
   onChangePassword,
   className,
@@ -37,6 +40,7 @@ export function Sidebar({
   user: User;
   memberCount: number;
   fileCount: number;
+  todoCount?: number;
   onLogout: () => void;
   onChangePassword: () => void;
   className?: string;
@@ -63,7 +67,13 @@ export function Sidebar({
             const active = view === item.view;
             const Icon = item.icon;
             const badge =
-              item.view === 'files' ? fileCount : item.view === 'members' ? memberCount : null;
+              item.view === 'files'
+                ? fileCount
+                : item.view === 'members'
+                  ? memberCount
+                  : item.view === 'todos'
+                    ? todoCount
+                    : null;
             return (
               <button
                 key={item.view}

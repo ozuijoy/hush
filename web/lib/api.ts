@@ -6,6 +6,9 @@ import type {
   Overview,
   PinnedMessage,
   SessionPayload,
+  Todo,
+  TodoBrief,
+  TodoInput,
   User,
 } from './types';
 
@@ -166,7 +169,13 @@ export const api = {
     }),
 
   messages: (after?: string, limit = 80) =>
-    request<{ messages: Message[]; pinned: PinnedMessage | null; lastId: string; serverTime: string }>(
+    request<{
+      messages: Message[];
+      pinned: PinnedMessage | null;
+      todos?: TodoBrief;
+      lastId: string;
+      serverTime: string;
+    }>(
       `/api/messages?limit=${limit}${after ? `&after=${encodeURIComponent(after)}` : ''}`,
     ),
   messagesBefore: (before: string, limit = 60) =>
@@ -210,6 +219,15 @@ export const api = {
   deleteFile: (fileId: string) =>
     request<{ ok: true; id: string }>(`/api/files/${fileId}`, { method: 'DELETE' }),
 
+  todos: (status: 'open' | 'done' = 'open') =>
+    request<{ todos: Todo[]; openCount: number }>(`/api/todos${status === 'done' ? '?status=done' : ''}`),
+  todoSummary: () => request<{ openCount: number; mineOpen: number }>('/api/todos/summary'),
+  createTodo: (payload: TodoInput) =>
+    request<{ todo: Todo; openCount: number }>('/api/todos', { method: 'POST', body: body(payload) }),
+  updateTodo: (id: string, payload: TodoInput) =>
+    request<{ todo: Todo; openCount: number }>(`/api/todos/${id}`, { method: 'PATCH', body: body(payload) }),
+  deleteTodo: (id: string) =>
+    request<{ ok: true; id: string; openCount: number }>(`/api/todos/${id}`, { method: 'DELETE' }),
   members: () => request<{ members: User[] }>('/api/members'),
   addMember: (payload: { username: string; displayName: string; password: string }) =>
     request<{ member: User }>('/api/members', { method: 'POST', body: body(payload) }),

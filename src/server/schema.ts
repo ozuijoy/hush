@@ -5,7 +5,7 @@
  * 遷移腳本與自動遷移都共用這份唯一真源。
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA_STATEMENTS: string[] = [
   `create table if not exists schema_migrations (
@@ -109,6 +109,23 @@ export const SCHEMA_STATEMENTS: string[] = [
 
   // v3：檔案描述（上傳時必填；舊檔案為 null）。
   `alter table files add column if not exists description text`,
+
+  // v4：羣組待辦。指派人與到期日可選；到期、逾期在讀取時計算，不需要排程。
+  `create table if not exists todos (
+     id bigserial primary key,
+     title text not null,
+     note text,
+     assignee_id uuid references users(id) on delete set null,
+     due_date date,
+     message_id bigint references messages(id) on delete set null,
+     created_by uuid references users(id) on delete set null,
+     created_at timestamptz not null default now(),
+     updated_at timestamptz not null default now(),
+     done_at timestamptz,
+     done_by uuid references users(id) on delete set null
+   )`,
+
+  `create index if not exists todos_open_idx on todos (done_at, due_date)`,
 ];
 
 /**

@@ -6,6 +6,7 @@ import { ChatView } from './views/ChatView';
 import { FilesView } from './views/FilesView';
 import { Login } from './views/Login';
 import { MembersView } from './views/MembersView';
+import { TodosView } from './views/TodosView';
 import { MobileBar, MobileDrawer, Sidebar } from './components/Shell';
 import { ToastProvider, useToast } from './components/Toast';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -104,6 +105,8 @@ function Workspace({
     maxUploadBytes: session.config.maxUploadBytes,
   });
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [todoCount, setTodoCount] = useState(0);
+  const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
 
   const handleAuthError = useCallback(
     (caught: unknown): boolean => {
@@ -142,6 +145,30 @@ function Workspace({
     void refreshMembers();
   }, [refreshFiles, refreshMembers]);
 
+  // 側邊欄的待辦數量：每分鐘、回到分頁時更新；待辦頁自己會即時回報。
+  const refreshTodoCount = useCallback(async () => {
+    try {
+      setTodoCount((await api.todoSummary()).openCount);
+    } catch {
+      // 徽章失敗不打擾使用者。
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshTodoCount();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshTodoCount();
+    }, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshTodoCount();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refreshTodoCount]);
+
   const logout = async () => {
     try {
       await api.logout();
@@ -164,6 +191,7 @@ function Workspace({
       user={user}
       memberCount={members.length}
       fileCount={fileState.files.length}
+      todoCount={todoCount}
       onLogout={() => void logout()}
       onChangePassword={() => setPasswordOpen(true)}
     />
@@ -189,6 +217,21 @@ function Workspace({
               members={members}
               aiEnabled={session.config.aiEnabled}
               onUploaded={() => void refreshFiles()}
+              onTodoCount={setTodoCount}
+              focusMessageId={focusMessageId}
+              onFocusHandled={() => setFocusMessageId(null)}
+              onOpenTodos={() => setView('todos')}
+            />
+          ) : null}
+          {view === 'todos' ? (
+            <TodosView
+              user={user}
+              members={members}
+              onCountChange={setTodoCount}
+              onOpenMessage={(id) => {
+                setFocusMessageId(id);
+                setView('chat');
+              }}
             />
           ) : null}
           {view === 'files' ? (

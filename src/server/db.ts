@@ -39,6 +39,12 @@ export function ensureSchema(sql: Sql): Promise<void> {
   return migration;
 }
 
+async function applyStatements(sql: Sql): Promise<void> {
+  for (const statement of SCHEMA_STATEMENTS) {
+    await sql.query(statement);
+  }
+}
+
 async function runMigrations(sql: Sql): Promise<void> {
   try {
     const rows = await sql.query<{ version: number }>(
@@ -49,8 +55,14 @@ async function runMigrations(sql: Sql): Promise<void> {
     // 第一次部署時 schema_migrations 還不存在，直接往下建立。
   }
 
-  for (const statement of SCHEMA_STATEMENTS) {
-    await sql.query(statement);
+  try {
+    await applyStatements(sql);
+  } catch (error) {
+    // 部署後第一波請求可能同時落在多個 isolate，各自執行 create table if not exists，
+    // Postgres 在這種競爭下會丟 duplicate key（pg_type）。語句全是冪等的，稍等後重跑一次即可。
+    console.warn('[hush] schema migration retry:', (error as Error).message);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await applyStatements(sql);
   }
   for (const statement of OPTIONAL_SCHEMA_STATEMENTS) {
     try {

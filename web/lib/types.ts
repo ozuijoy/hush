@@ -74,4 +74,33 @@ export interface Overview {
   config: AppConfig;
   schemaVersion: number;
 }
-export type View = 'chat' | 'files' | 'members' | 'admin';
+export interface Todo {
+  id: string;
+  title: string;
+  note: string | null;
+  /** YYYY-MM-DD，沒有到期日時為 null。 */
+  dueDate: string | null;
+  messageId: string | null;
+  createdAt: string;
+  done: boolean;
+  doneAt: string | null;
+  doneBy: string | null;
+  assignee: { id: string; name: string; color: string } | null;
+  creator: { id: string; name: string } | null;
+}
+
+export interface TodoBrief {
+  openCount: number;
+  next: Todo | null;
+}
+
+export interface TodoInput {
+  title?: string;
+  note?: string | null;
+  dueDate?: string | null;
+  assigneeId?: string | null;
+  messageId?: string | null;
+  done?: boolean;
+}
+
+export type View = 'chat' | 'todos' | 'files' | 'members' | 'admin';

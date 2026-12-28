@@ -20,6 +20,7 @@ import { fileRoutes } from './routes/files';
 import { memberRoutes } from './routes/members';
 import { mediaRoutes } from './routes/media';
 import { messageRoutes } from './routes/messages';
+import { todoRoutes } from './routes/todos';
 import { defaultOutbound } from './outbound';
 import type { Outbound } from './outbound';
 import type { Sql } from './types';
@@ -78,6 +79,7 @@ function buildApi(deps?: AppDeps) {
   api.route('/files', fileRoutes);
   api.route('/members', memberRoutes);
   api.route('/media', mediaRoutes);
+  api.route('/todos', todoRoutes);
   api.route('/ai', aiRoutes);
   api.route('/admin', adminRoutes);
 

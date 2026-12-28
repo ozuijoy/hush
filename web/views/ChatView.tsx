@@ -5,6 +5,7 @@ import type { Message, User } from '../lib/types';
 import { useChat } from '../lib/useChat';
 import {
   AlertIcon,
+  CheckIcon,
   DownloadIcon,
   LockIcon,
   FileTextIcon,
@@ -26,20 +27,31 @@ import { Avatar, Badge, Button, EmptyState, FileGlyph, Modal, Spinner, cx, IconB
 import { useToast } from '../components/Toast';
 import { UploadDialog } from '../components/UploadDialog';
 import { AiAssistant, AiSummary } from '../components/AiTools';
+import { TodoDialog } from '../components/TodoDialog';
+import { ChatTodoBar } from '../components/ChatTodoBar';
 
 export function ChatView({
   user,
   members,
   aiEnabled,
   onUploaded,
+  onTodoCount,
+  focusMessageId,
+  onFocusHandled,
+  onOpenTodos,
 }: {
   user: User;
   members: User[];
   aiEnabled: boolean;
   onUploaded: () => void;
+  onTodoCount?: (openCount: number) => void;
+  /** 從待辦「查看原訊息」跳過來時要定位的訊息。 */
+  focusMessageId?: string | null;
+  onFocusHandled?: () => void;
+  onOpenTodos?: () => void;
 }) {
   const memberCount = members.length;
-  const { messages, pinned, pin, unpin, loading, error, hasMore, loadOlder, send, remove, refresh } =
+  const { messages, pinned, todos, pin, unpin, loading, error, hasMore, loadOlder, send, remove, refresh } =
     useChat();
   const [searchOpen, setSearchOpen] = useState(false);
   const [contextId, setContextId] = useState<string | null>(null);
@@ -57,6 +69,7 @@ export function ChatView({
   const [translations, setTranslations] = useState<Record<string, { loading: boolean; text?: string }>>({});
   const [polishing, setPolishing] = useState(false);
   const [beforePolish, setBeforePolish] = useState<string | null>(null);
+  const [todoSource, setTodoSource] = useState<Message | null>(null);
   const toast = useToast();
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -212,12 +225,30 @@ export function ChatView({
     return true;
   };
 
-  const openPinned = () => {
-    if (!pinned) return;
-    if (scrollToMessage(pinned.message.id)) return;
-    setContextId(pinned.message.id);
+  const openMessage = (id: string) => {
+    if (scrollToMessage(id)) return;
+    setContextId(id);
     setSearchOpen(true);
   };
+
+  const openPinned = () => {
+    if (!pinned) return;
+    openMessage(pinned.message.id);
+  };
+
+  // 聊天輪詢帶回的待辦數同步到側邊欄徽章。
+  useEffect(() => {
+    if (todos) onTodoCount?.(todos.openCount);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todos?.openCount]);
+
+  // 從待辦跳過來：等第一批訊息載入後再定位。
+  useEffect(() => {
+    if (!focusMessageId || loading) return;
+    openMessage(focusMessageId);
+    onFocusHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusMessageId, loading]);
 
   const togglePin = async (message: Message) => {
     if (pinning) return;
@@ -324,6 +355,8 @@ export function ChatView({
           ) : null}
         </div>
       ) : null}
+
+      <ChatTodoBar brief={todos} user={user} onChanged={() => void refresh()} onOpenAll={onOpenTodos} />
 
       <div
         ref={scrollRef}
@@ -500,6 +533,18 @@ export function ChatView({
                           </button>
                         ) : null}
 
+                        {message.kind !== 'deleted' && !message.pending ? (
+                          <button
+                            type="button"
+                            onClick={() => setTodoSource(message)}
+                            className="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+                            aria-label="轉成待辦"
+                            title="轉成待辦"
+                          >
+                            <CheckIcon size={14} className="text-white/30 hover:text-[#a99bff]" />
+                          </button>
+                        ) : null}
+
                         {user.role === 'admin' && message.kind !== 'deleted' && !message.pending ? (
                           <button
                             type="button"
@@ -652,6 +697,18 @@ export function ChatView({
       ) : null}
 
       <FilePreview file={previewing} onClose={() => setPreviewing(null)} onDownload={(file) => void download(file)} />
+
+      <TodoDialog
+        open={todoSource !== null}
+        onClose={() => setTodoSource(null)}
+        members={members}
+        messageId={todoSource?.id ?? null}
+        initialTitle={todoSource?.body?.trim() || (todoSource?.file ? todoSource.file.name : '')}
+        onSaved={(_todo, openCount) => {
+          onTodoCount?.(openCount);
+          void refresh();
+        }}
+      />
 
       <Modal
         open={Boolean(confirm)}
