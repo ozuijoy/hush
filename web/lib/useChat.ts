@@ -2,7 +2,31 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import type { Message, PinnedMessage, TodoBrief } from './types';
 
-const POLL_INTERVAL = 2500;
+/**
+ * 輪詢節奏：有新訊息或自己剛操作時 5 秒，之後沒動靜就逐步放慢到 30 秒；
+ * 分頁隱藏時完全停止，回到分頁、聚焦或打字時立刻抓一次並恢復快速。
+ * 視窗不在前景（看得到但沒聚焦）時至少 60 秒一次；
+ * 10 分鐘沒有任何滑鼠、鍵盤、觸控動作就暫停，一有動作馬上抓一次再恢復。
+ * 每次輪詢都是一次伺服器函式呼叫，所以開著不管的分頁要盡量少打。
+ */
+export const POLL_FAST = 5000;
+export const POLL_MAX = 30000;
+export const POLL_UNFOCUSED = 60000;
+export const IDLE_PAUSE_MS = 10 * 60 * 1000;
+
+/** 這次要等多久；回傳 null 代表閒置太久，暫停輪詢。 */
+export function effectiveDelay(
+  delay: number,
+  { focused, idleMs }: { focused: boolean; idleMs: number },
+): number | null {
+  if (idleMs >= IDLE_PAUSE_MS) return null;
+  return focused ? delay : Math.max(delay, POLL_UNFOCUSED);
+}
+
+export function nextPollDelay(current: number, gotNew: boolean): number {
+  if (gotNew) return POLL_FAST;
+  return Math.min(Math.round(current * 1.6), POLL_MAX);
+}
 
 function sortMessages(list: Message[]): Message[] {
   return [...list].sort((a, b) => {
@@ -19,6 +43,7 @@ export function useChat() {
   const [pinned, setPinned] = useState<PinnedMessage | null>(null);
   const [todos, setTodos] = useState<TodoBrief | null>(null);
   const cursor = useRef('0');
+  const wakeRef = useRef<(fetchNow?: boolean) => void>(() => {});
   const inFlight = useRef(false);
 
   const merge = useCallback((incoming: Message[]) => {
@@ -33,12 +58,16 @@ export function useChat() {
     });
   }, []);
 
-  const poll = useCallback(async () => {
-    if (inFlight.current) return;
+  const poll = useCallback(async (): Promise<boolean> => {
+    if (inFlight.current) return false;
     inFlight.current = true;
+    let gotNew = false;
     try {
       const response = await api.messages(cursor.current === '0' ? undefined : cursor.current);
-      if (response.messages.length) merge(response.messages);
+      if (response.messages.length) {
+        merge(response.messages);
+        gotNew = cursor.current !== '0';
+      }
       setPinned(response.pinned ?? null);
       if (response.todos) setTodos(response.todos);
       if (cursor.current === '0') setHasMore(response.messages.length >= 80);
@@ -50,22 +79,101 @@ export function useChat() {
       inFlight.current = false;
       setLoading(false);
     }
+    return gotNew;
   }, [merge]);
 
-  useEffect(() => {
-    void poll();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void poll();
-    }, POLL_INTERVAL);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void poll();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
+  const delay = useRef(POLL_FAST);
+  const timer = useRef<number | null>(null);
+
+  const lastActivity = useRef(Date.now());
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+
+  const schedule = useCallback(() => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    if (document.visibilityState !== 'visible') return;
+    const wait = effectiveDelay(delay.current, {
+      focused: document.hasFocus(),
+      idleMs: Date.now() - lastActivity.current,
+    });
+    if (wait === null) {
+      pausedRef.current = true;
+      setPaused(true);
+      return;
+    }
+    timer.current = window.setTimeout(async () => {
+      timer.current = null;
+      const gotNew = await poll();
+      delay.current = nextPollDelay(delay.current, gotNew);
+      schedule();
+    }, wait);
   }, [poll]);
+
+  /** 使用者有動作（回到分頁、送出、打字）：馬上恢復快速輪詢。 */
+  const wake = useCallback(
+    (fetchNow = true) => {
+      lastActivity.current = Date.now();
+      if (pausedRef.current) {
+        pausedRef.current = false;
+        setPaused(false);
+        delay.current = POLL_FAST;
+        void poll();
+        schedule();
+        return;
+      }
+      const wasSlow = delay.current > POLL_FAST;
+      // 已經是快速節奏就不要重排計時器，否則連續打字會讓輪詢一直被往後推。
+      if (!wasSlow && timer.current !== null) return;
+      delay.current = POLL_FAST;
+      if (fetchNow && wasSlow) void poll();
+      schedule();
+    },
+    [poll, schedule],
+  );
+
+  useEffect(() => {
+    void poll().then(() => schedule());
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        lastActivity.current = Date.now();
+        pausedRef.current = false;
+        setPaused(false);
+        delay.current = POLL_FAST;
+        void poll();
+        schedule();
+      } else if (timer.current !== null) {
+        window.clearTimeout(timer.current);
+        timer.current = null;
+      }
+    };
+    const onFocus = () => wake();
+    // 只記錄有人在用：暫停中才喚醒，平常只更新時間，不重排計時器。
+    let lastMark = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (pausedRef.current) {
+        wake();
+        return;
+      }
+      if (now - lastMark > 5000) {
+        lastMark = now;
+        lastActivity.current = now;
+      }
+    };
+    const activityEvents = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    for (const name of activityEvents) window.addEventListener(name, onActivity, { passive: true });
+    return () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+      for (const name of activityEvents) window.removeEventListener(name, onActivity);
+    };
+  }, [poll, schedule, wake]);
+
+  wakeRef.current = wake;
 
   const loadOlder = useCallback(async () => {
     const oldest = messages[0];
@@ -92,6 +200,7 @@ export function useChat() {
       pending: true,
     };
     setMessages((previous) => sortMessages([...previous, optimistic]));
+    wakeRef.current(false);
 
     try {
       const response = await api.sendMessage(text);
@@ -143,6 +252,11 @@ export function useChat() {
     loadOlder,
     send,
     remove,
-    refresh: poll,
+    refresh: async () => {
+      await poll();
+      wake(false);
+    },
+    wake,
+    paused,
   };
 }

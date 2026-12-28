@@ -51,7 +51,7 @@ export function ChatView({
   onOpenTodos?: () => void;
 }) {
   const memberCount = members.length;
-  const { messages, pinned, todos, pin, unpin, loading, error, hasMore, loadOlder, send, remove, refresh } =
+  const { messages, pinned, todos, pin, unpin, loading, error, hasMore, loadOlder, send, remove, refresh, wake, paused } =
     useChat();
   const [searchOpen, setSearchOpen] = useState(false);
   const [contextId, setContextId] = useState<string | null>(null);
@@ -323,10 +323,19 @@ export function ChatView({
               </IconButton>
             </>
           ) : null}
-          <Badge tone="success">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            自動更新
-          </Badge>
+          {paused ? (
+            <button type="button" onClick={() => wake()} title="閒置太久已暫停，點一下恢復">
+              <Badge tone="neutral">
+                <span className="h-1.5 w-1.5 rounded-full bg-white/30" />
+                已暫停更新
+              </Badge>
+            </button>
+          ) : (
+            <Badge tone="success">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              自動更新
+            </Badge>
+          )}
         </div>
       </header>
 
@@ -609,6 +618,7 @@ export function ChatView({
               readOnly={polishing}
               onChange={(event) => {
                 setDraft(event.target.value);
+                wake(false);
                 setBeforePolish(null);
               }}
               onKeyDown={onKeyDown}

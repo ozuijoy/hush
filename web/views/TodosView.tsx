@@ -8,7 +8,7 @@ import { Button, EmptyState, Modal, Spinner, cx } from '../components/ui';
 import { TodoDialog } from '../components/TodoDialog';
 import { useToast } from '../components/Toast';
 
-const POLL_INTERVAL = 15_000;
+const POLL_INTERVAL = 30_000;
 
 type Filter = 'open' | 'mine' | 'done';
 

@@ -145,7 +145,6 @@ function Workspace({
     void refreshMembers();
   }, [refreshFiles, refreshMembers]);
 
-  // 側邊欄的待辦數量：每分鐘、回到分頁時更新；待辦頁自己會即時回報。
   const refreshTodoCount = useCallback(async () => {
     try {
       setTodoCount((await api.todoSummary()).openCount);
@@ -154,19 +153,14 @@ function Workspace({
     }
   }, []);
 
+  // 聊天輪詢會帶回待辦數；這裡只在開啟與回到分頁時補抓一次，不另外定時打伺服器。
   useEffect(() => {
     void refreshTodoCount();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refreshTodoCount();
-    }, 60_000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refreshTodoCount();
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refreshTodoCount]);
 
   const logout = async () => {
